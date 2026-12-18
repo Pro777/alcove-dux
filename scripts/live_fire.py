@@ -18,6 +18,8 @@ from alcove_dux.evaluation import binary_classification_metrics, mean_absolute_e
 from alcove_dux.matching import compare_texts
 
 DEFAULT_DATASETS = ("mrpc", "stsb", "paws", "plagbench")
+LOCAL_PAIRS = "local-pairs"
+LOCAL_PAIR_KINDS = {"verbatim", "proofreading", "revision", "topic_mirror", "unrelated"}
 PLAGBENCH_CSV_URL = (
     "https://raw.githubusercontent.com/Brit7777/plagbench/main/plagbench_evaluation_set.csv"
 )
@@ -25,23 +27,30 @@ PLAGBENCH_CSV_URL = (
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Run Alcove Dux baseline live-fire checks")
-    parser.add_argument(
+    inputs = parser.add_mutually_exclusive_group()
+    inputs.add_argument(
         "--dataset",
         action="append",
         choices=("mrpc", "stsb", "paws", "plagbench"),
         help="Dataset to run",
     )
+    inputs.add_argument("--local-pairs", type=Path, help="CSV of reviewed source-reuse pairs")
     parser.add_argument("--limit", type=int, default=50, help="Examples per dataset")
     parser.add_argument("--threshold", type=float, default=0.50, help="Baseline score threshold")
     parser.add_argument("--out-dir", type=Path, default=Path("reports/live-fire"))
     args = parser.parse_args()
 
-    datasets = tuple(args.dataset or DEFAULT_DATASETS)
+    if args.limit < 1:
+        parser.error("--limit must be positive")
+    datasets = (LOCAL_PAIRS,) if args.local_pairs else tuple(args.dataset or DEFAULT_DATASETS)
     args.out_dir.mkdir(parents=True, exist_ok=True)
 
     summaries = []
     for dataset_id in datasets:
-        summary = run_dataset(dataset_id, limit=args.limit, threshold=args.threshold)
+        if args.local_pairs:
+            summary = run_local_pairs(args.local_pairs, limit=args.limit, threshold=args.threshold)
+        else:
+            summary = run_dataset(dataset_id, limit=args.limit, threshold=args.threshold)
         summaries.append(summary)
         (args.out_dir / f"{dataset_id}.json").write_text(
             json.dumps(summary, indent=2, sort_keys=True),
@@ -50,6 +59,37 @@ def main() -> int:
 
     print(json.dumps({"datasets": summaries}, indent=2, sort_keys=True))
     return 0
+
+
+def run_local_pairs(path: Path, *, limit: int, threshold: float) -> dict[str, Any]:
+    """Evaluate curated local pairs with independently assigned reuse labels."""
+    fields = ("source_doc", "susp_doc", "label", "plagiarism_type")
+    rows = []
+    with path.open(encoding="utf-8", newline="") as source:
+        reader = csv.DictReader(source)
+        if not set(fields).issubset(reader.fieldnames or ()):
+            raise ValueError("Local pairs require source_doc, susp_doc, label, and plagiarism_type")
+        for line, row in enumerate(reader, start=2):
+            if any(not row[field] or not row[field].strip() for field in fields):
+                raise ValueError(f"Missing local pair field on CSV line {line}")
+            if row["label"] not in {"yes", "no"}:
+                raise ValueError(f"Expected a yes/no reuse label on CSV line {line}")
+            if row["plagiarism_type"] not in LOCAL_PAIR_KINDS:
+                raise ValueError(f"Unknown local pair condition on CSV line {line}")
+            rows.append({field: row[field] for field in fields})
+            if len(rows) == limit:
+                break
+    if {row["label"] for row in rows} != {"yes", "no"}:
+        raise ValueError("Local benchmark sample needs both reuse and non-reuse examples")
+    return _run_pair_classification(
+        dataset_id=LOCAL_PAIRS,
+        rows=rows,
+        left_key="susp_doc",
+        right_key="source_doc",
+        label_key="label",
+        positive_label="yes",
+        min_score=threshold,
+    )
 
 
 def run_dataset(dataset_id: str, *, limit: int, threshold: float) -> dict[str, Any]:

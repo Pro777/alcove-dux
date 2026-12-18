@@ -6,19 +6,21 @@ import argparse
 import json
 from pathlib import Path
 
-from live_fire import DEFAULT_DATASETS, run_dataset
+from live_fire import DEFAULT_DATASETS, LOCAL_PAIRS, run_dataset, run_local_pairs
 
 DEFAULT_THRESHOLDS = (0.40, 0.50, 0.55, 0.60, 0.70, 0.80, 0.90)
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Sweep Alcove Dux baseline thresholds")
-    parser.add_argument(
+    inputs = parser.add_mutually_exclusive_group()
+    inputs.add_argument(
         "--dataset",
         action="append",
         choices=("mrpc", "stsb", "paws", "plagbench"),
         help="Dataset to run",
     )
+    inputs.add_argument("--local-pairs", type=Path, help="CSV of reviewed source-reuse pairs")
     parser.add_argument("--limit", type=int, default=100)
     parser.add_argument(
         "--threshold",
@@ -29,13 +31,18 @@ def main() -> int:
     parser.add_argument("--out", type=Path, default=Path("reports/live-fire/threshold-sweep.json"))
     args = parser.parse_args()
 
-    dataset_ids = tuple(args.dataset or DEFAULT_DATASETS)
+    if args.limit < 1:
+        parser.error("--limit must be positive")
+    dataset_ids = (LOCAL_PAIRS,) if args.local_pairs else tuple(args.dataset or DEFAULT_DATASETS)
     thresholds = tuple(args.threshold or DEFAULT_THRESHOLDS)
     summaries = []
     for dataset_id in dataset_ids:
         dataset_results = []
         for threshold in thresholds:
-            result = run_dataset(dataset_id, limit=args.limit, threshold=threshold)
+            if args.local_pairs:
+                result = run_local_pairs(args.local_pairs, limit=args.limit, threshold=threshold)
+            else:
+                result = run_dataset(dataset_id, limit=args.limit, threshold=threshold)
             dataset_results.append(
                 {
                     "threshold": threshold,
