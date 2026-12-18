@@ -11,6 +11,8 @@ import argparse
 import csv
 import json
 import urllib.request
+from collections.abc import Iterable, Iterator
+from itertools import islice, zip_longest
 from pathlib import Path
 from typing import Any
 
@@ -19,7 +21,13 @@ from alcove_dux.matching import compare_texts
 
 DEFAULT_DATASETS = ("mrpc", "stsb", "paws", "plagbench")
 LOCAL_PAIRS = "local-pairs"
-LOCAL_PAIR_KINDS = {"verbatim", "proofreading", "revision", "topic_mirror", "unrelated"}
+LOCAL_PAIR_LABELS = {
+    "verbatim": "yes",
+    "proofreading": "yes",
+    "revision": "yes",
+    "topic_mirror": "no",
+    "unrelated": "no",
+}
 PLAGBENCH_CSV_URL = (
     "https://raw.githubusercontent.com/Brit7777/plagbench/main/plagbench_evaluation_set.csv"
 )
@@ -63,8 +71,10 @@ def main() -> int:
 
 def run_local_pairs(path: Path, *, limit: int, threshold: float) -> dict[str, Any]:
     """Evaluate curated local pairs with independently assigned reuse labels."""
+    if limit < 2:
+        raise ValueError("Local pair limit must allow both reuse and non-reuse examples")
     fields = ("source_doc", "susp_doc", "label", "plagiarism_type")
-    rows = []
+    by_kind: dict[str, list[dict[str, str]]] = {kind: [] for kind in LOCAL_PAIR_LABELS}
     with path.open(encoding="utf-8", newline="") as source:
         reader = csv.DictReader(source)
         if not set(fields).issubset(reader.fieldnames or ()):
@@ -74,14 +84,24 @@ def run_local_pairs(path: Path, *, limit: int, threshold: float) -> dict[str, An
                 raise ValueError(f"Missing local pair field on CSV line {line}")
             if row["label"] not in {"yes", "no"}:
                 raise ValueError(f"Expected a yes/no reuse label on CSV line {line}")
-            if row["plagiarism_type"] not in LOCAL_PAIR_KINDS:
+            kind = row["plagiarism_type"]
+            if kind not in LOCAL_PAIR_LABELS:
                 raise ValueError(f"Unknown local pair condition on CSV line {line}")
-            rows.append({field: row[field] for field in fields})
-            if len(rows) == limit:
-                break
-    if {row["label"] for row in rows} != {"yes", "no"}:
-        raise ValueError("Local benchmark sample needs both reuse and non-reuse examples")
-    return _run_pair_classification(
+            if row["label"] != LOCAL_PAIR_LABELS[kind]:
+                raise ValueError(f"Reuse label contradicts the condition on CSV line {line}")
+            if len(by_kind[kind]) < limit:
+                by_kind[kind].append({field: row[field] for field in fields})
+    if {row["label"] for rows in by_kind.values() for row in rows} != {"yes", "no"}:
+        raise ValueError("Local benchmark file needs both reuse and non-reuse examples")
+
+    positives = _round_robin(
+        *(by_kind[k] for k, label in LOCAL_PAIR_LABELS.items() if label == "yes"),
+    )
+    negatives = _round_robin(
+        *(by_kind[k] for k, label in LOCAL_PAIR_LABELS.items() if label == "no"),
+    )
+    rows = list(islice(_round_robin(positives, negatives), limit))
+    report = _run_pair_classification(
         dataset_id=LOCAL_PAIRS,
         rows=rows,
         left_key="susp_doc",
@@ -90,6 +110,17 @@ def run_local_pairs(path: Path, *, limit: int, threshold: float) -> dict[str, An
         positive_label="yes",
         min_score=threshold,
     )
+    for metrics in report["group_metrics"]["plagiarism_type"].values():
+        if not (metrics["fp"] or metrics["tn"]):
+            metrics["false_positive_rate"] = None
+        if not (metrics["tp"] or metrics["fn"]):
+            for key in ("recall", "true_positive_rate", "false_negative_rate"):
+                metrics[key] = None
+    return report
+
+def _round_robin(*rows: Iterable[dict[str, str]]) -> Iterator[dict[str, str]]:
+    for batch in zip_longest(*rows):
+        yield from (row for row in batch if row is not None)
 
 
 def run_dataset(dataset_id: str, *, limit: int, threshold: float) -> dict[str, Any]:

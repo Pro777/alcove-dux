@@ -7,14 +7,19 @@ Alcove Dux reports separate benchmark metrics instead of a single blended score.
 Use a UTF-8 CSV with `source_doc,susp_doc,label,plagiarism_type` to evaluate manually
 reviewed pairs. Use `yes` for verified source reuse and `no` for independently written
 comparisons. Supported conditions are `verbatim`, `proofreading`, `revision`,
-`topic_mirror`, and `unrelated`. Include both labels in the evaluated sample.
+`topic_mirror`, and `unrelated`. Verbatim, proofreading, and revision pairs must have verified reuse.
+Topic mirrors and unrelated pairs must be verified non-reuse. Include both labels
+in the input. The runner alternates between labels and rotates their conditions
+up to `--limit`, so file order within each condition determines which rows are
+chosen when the file is larger than the sample.
 
 ```bash
 python scripts/live_fire.py --local-pairs data/reviewed-pairs.csv --threshold 0.50
 python scripts/threshold_sweep.py --local-pairs data/reviewed-pairs.csv --threshold 0.50
 ```
 
-The reports include detection and false-positive rates by condition. Compare the
+The reports include detection and false-positive rates by condition. An undefined
+rate appears as `null` when a condition has no examples in its denominator. Compare the
 verbatim control with revisions at the same threshold, and check the topical
 controls for false matches. Report the sample counts with each rate. Tune on a
 development file before evaluating a separate test file. Keep related documents
