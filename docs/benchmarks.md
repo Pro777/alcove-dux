@@ -26,12 +26,13 @@ development file before evaluating a separate test file. Keep related documents
 in the same split.
 
 For [AnagramBench](https://github.com/cal-data-audit/anagram/blob/main/docs/data.md),
-use `group_id` to keep related originals and derivatives together. Verify reuse
-against the actual source text before assigning the pair label. Keep paired
-texts and the record-level source, revision, attribution, and rights provenance
-in the local benchmark workspace. Check the [pinned dataset terms](https://huggingface.co/datasets/cal-data-audit/anagram-bench/blob/d72df4ded5a800ac9a1bf837381794a3a70b238e/LICENSE.md)
-for contributing records and writing instructions. Share rates and counts from
-the report.
+use `group_id` for split isolation. Match the intended original and derivative
+by exact source-record identity and verify the reuse against the original text
+before assigning a label. Check the [pinned dataset terms](https://huggingface.co/datasets/cal-data-audit/anagram-bench/blob/d72df4ded5a800ac9a1bf837381794a3a70b238e/LICENSE.md)
+for every contributing `source_records` key and `prompt_source`. Where those
+pairings or terms are unclear, use clearly licensed texts and locally written
+variants. Keep source text and record-level provenance in the local benchmark
+workspace. Share rates and counts from the report.
 
 ## Metrics
 

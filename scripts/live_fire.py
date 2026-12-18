@@ -111,6 +111,10 @@ def run_local_pairs(path: Path, *, limit: int, threshold: float) -> dict[str, An
         min_score=threshold,
     )
     for metrics in report["group_metrics"]["plagiarism_type"].values():
+        if not (metrics["tp"] or metrics["fp"]):
+            metrics["precision"] = None
+        if not (metrics["tp"] or metrics["fp"] or metrics["fn"]):
+            metrics["f1"] = None
         if not (metrics["fp"] or metrics["tn"]):
             metrics["false_positive_rate"] = None
         if not (metrics["tp"] or metrics["fn"]):

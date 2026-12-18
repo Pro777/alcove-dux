@@ -52,6 +52,8 @@ def test_local_pair_benchmark_reports_rates_without_document_text(tmp_path):
     assert conditions["verbatim"]["false_positive_rate"] is None
     assert conditions["verbatim"]["true_positive_rate"] == 1
     assert conditions["topic_mirror"]["true_positive_rate"] is None
+    assert conditions["topic_mirror"]["precision"] is None
+    assert conditions["topic_mirror"]["f1"] is None
     assert conditions["topic_mirror"]["false_positive_rate"] == 0
     for text in (SOURCE_TEXT, TOPIC_MIRROR, "private topic", str(pair_path)):
         assert text not in result.stdout
