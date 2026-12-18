@@ -2,6 +2,38 @@
 
 Alcove Dux reports separate benchmark metrics instead of a single blended score.
 
+## Local rewrite stress tests
+
+Use a UTF-8 CSV with `source_doc,susp_doc,label,plagiarism_type` to evaluate manually
+reviewed pairs. Use `yes` for verified source reuse and `no` for independently written
+comparisons. Supported conditions are `verbatim`, `proofreading`, `revision`,
+`topic_mirror`, and `unrelated`. Verbatim, proofreading, and revision pairs must have verified reuse.
+Topic mirrors and unrelated pairs must be verified non-reuse. Include both labels
+in the input. The runner alternates between labels and rotates their conditions
+up to `--limit`, so file order within each condition determines which rows are
+chosen when the file is larger than the sample.
+
+```bash
+python scripts/live_fire.py --local-pairs data/reviewed-pairs.csv --threshold 0.50
+python scripts/threshold_sweep.py --local-pairs data/reviewed-pairs.csv --threshold 0.50
+```
+
+The reports include detection and false-positive rates by condition. An undefined
+rate appears as `null` when a condition has no examples in its denominator. Compare the
+verbatim control with revisions at the same threshold, and check the topical
+controls for false matches. Report the sample counts with each rate. Tune on a
+development file before evaluating a separate test file. Keep related documents
+in the same split.
+
+For [AnagramBench](https://github.com/cal-data-audit/anagram/blob/main/docs/data.md),
+use `group_id` for split isolation. Match the intended original and derivative
+by exact source-record identity and verify the reuse against the original text
+before assigning a label. Check the [pinned dataset terms](https://huggingface.co/datasets/cal-data-audit/anagram-bench/blob/d72df4ded5a800ac9a1bf837381794a3a70b238e/LICENSE.md)
+for every contributing `source_records` key and `prompt_source`. Where those
+pairings or terms are unclear, use clearly licensed texts and locally written
+variants. Keep source text and record-level provenance in the local benchmark
+workspace. Share rates and counts from the report.
+
 ## Metrics
 
 - PAN precision, recall, granularity, and PlagDet when available.
